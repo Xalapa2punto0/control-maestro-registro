@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Panel de Pruebas: Presente TRUE / FALSE</title>
+<style>
+  body {
+    font-family: 'Segoe UI', sans-serif;
+    background-color: #f3f4f6;
+    padding: 20px;
+  }
+  h2 {
+    text-align: center;
+    color: #111827;
+  }
+  select, button {
+    display: block;
+    margin: 10px auto;
+    padding: 10px;
+    font-size: 1rem;
+    border-radius: 6px;
+    border: 1px solid #d1d5db;
+    width: 90%;
+    max-width: 400px;
+  }
+  button {
+    cursor: pointer;
+    color: white;
+    font-weight: bold;
+    border: none;
+    transition: background 0.2s;
+  }
+  #marcarSeleccionados { background-color: #3b82f6; }
+  #marcarSeleccionados:hover { background-color: #2563eb; }
+
+  #desmarcarSeleccionados { background-color: #ef4444; }
+  #desmarcarSeleccionados:hover { background-color: #dc2626; }
+
+  #marcarTodos { background-color: #10b981; }
+  #marcarTodos:hover { background-color: #059669; }
+
+  #desmarcarTodos { background-color: #f59e0b; }
+  #desmarcarTodos:hover { background-color: #d97706; }
+
+  #resetGlobal { background-color: #6b7280; }
+  #resetGlobal:hover { background-color: #4b5563; }
+
+  #usuarios {
+    max-width: 420px;
+    margin: 20px auto;
+    background: white;
+    padding: 10px;
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+  }
+  .usuario {
+    display: flex;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .usuario input {
+    margin-right: 8px;
+  }
+  .presente {
+    color: #10b981;
+    font-weight: 600;
+  }
+  .ausente {
+    color: #ef4444;
+    font-weight: 600;
+  }
+  #mensaje {
+    text-align: center;
+    font-weight: 600;
+    margin-top: 15px;
+  }
+</style>
+</head>
+<body>
+
+<h2>Panel de Pruebas: Marcar / Desmarcar Presentes</h2>
+
+<select id="municipioSelect">
+  <option value="">Selecciona un municipio</option>
+</select>
+
+<div id="usuarios"></div>
+
+<button id="marcarSeleccionados">Marcar seleccionados como presentes</button>
+<button id="desmarcarSeleccionados">Desmarcar seleccionados</button>
+<button id="marcarTodos">Marcar todos como presentes</button>
+<button id="desmarcarTodos">Desmarcar todos</button>
+<button id="resetGlobal">Desmarcar todos los usuarios del sistema</button>
+
+<p id="mensaje"></p>
+
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyD-A3y3lM1HuF39qkmFwmd-ghTj3iIV7_A",
+    authDomain: "proyecto-xi-asamblea-estatal.firebaseapp.com",
+    projectId: "proyecto-xi-asamblea-estatal",
+    storageBucket: "proyecto-xi-asamblea-estatal.firebasestorage.app",
+    messagingSenderId: "357293578039",
+    appId: "1:357293578039:web:19cfe783ed9fb938ee6cb2"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+
+  const municipioSelect = document.getElementById('municipioSelect');
+  const usuariosDiv = document.getElementById('usuarios');
+  const mensaje = document.getElementById('mensaje');
+
+  // Cargar municipios únicos
+  async function cargarMunicipios() {
+    const snapshot = await db.collection('usuarios').get();
+    const municipios = new Set();
+    snapshot.forEach(doc => {
+      const data = doc.data();
+      if (data.municipio) municipios.add(data.municipio);
+    });
+
+    [...municipios].sort().forEach(m => {
+      const option = document.createElement('option');
+      option.value = m;
+      option.textContent = m;
+      municipioSelect.appendChild(option);
+    });
+  }
+
+  // Mostrar usuarios del municipio seleccionado
+  municipioSelect.addEventListener('change', async () => {
+    usuariosDiv.innerHTML = "";
+    mensaje.textContent = "";
+
+    if (!municipioSelect.value) return;
+
+    const snapshot = await db.collection('usuarios')
+      .where('municipio', '==', municipioSelect.value)
+      .get();
+
+    if (snapshot.empty) {
+      usuariosDiv.innerHTML = "<p>No hay usuarios en este municipio.</p>";
+      return;
+    }
+
+    snapshot.forEach(doc => {
+      const data = doc.data();
+      const div = document.createElement('div');
+      div.className = 'usuario';
+      div.innerHTML = `
+        <input type="checkbox" data-id="${doc.id}">
+        <span>${data.nombre} — <span class="${data.presente ? 'presente' : 'ausente'}">${data.presente ? 'Presente' : 'Ausente'}</span></span>
+      `;
+      usuariosDiv.appendChild(div);
+    });
+  });
+
+  // Actualizar múltiples usuarios seleccionados
+  async function actualizarSeleccionados(valor) {
+    const checks = usuariosDiv.querySelectorAll('input[type="checkbox"]:checked');
+    if (checks.length === 0) {
+      mensaje.textContent = "Selecciona al menos un usuario.";
+      return;
+    }
+
+    mensaje.textContent = "Actualizando...";
+    const batch = db.batch();
+    checks.forEach(chk => {
+      const ref = db.collection('usuarios').doc(chk.dataset.id);
+      batch.update(ref, { presente: valor });
+    });
+    await batch.commit();
+    mensaje.textContent = `Se ${valor ? 'marcaron' : 'desmarcaron'} ${checks.length} usuarios.`;
+    municipioSelect.dispatchEvent(new Event('change'));
+  }
+
+  // Actualizar todos los del municipio actual
+  async function actualizarTodos(valor) {
+    const checks = usuariosDiv.querySelectorAll('input[type="checkbox"]');
+    if (checks.length === 0) {
+      mensaje.textContent = "No hay usuarios cargados.";
+      return;
+    }
+
+    mensaje.textContent = "Actualizando todos...";
+    const batch = db.batch();
+    checks.forEach(chk => {
+      const ref = db.collection('usuarios').doc(chk.dataset.id);
+      batch.update(ref, { presente: valor });
+    });
+    await batch.commit();
+    mensaje.textContent = `Todos los usuarios de ${municipioSelect.value} fueron ${valor ? 'marcados como presentes' : 'desmarcados'}.`;
+    municipioSelect.dispatchEvent(new Event('change'));
+  }
+
+  // 🔄 Desmarcar todos los usuarios del sistema (en lotes de 500)
+  document.getElementById('resetGlobal').addEventListener('click', async () => {
+    if (!confirm("¿Seguro que deseas desmarcar TODOS los usuarios del sistema? Esta acción no se puede deshacer.")) return;
+
+    mensaje.textContent = "Desmarcando todos los usuarios...";
+    const snapshot = await db.collection('usuarios').get();
+
+    let batch = db.batch();
+    let count = 0;
+    let total = 0;
+
+    for (const doc of snapshot.docs) {
+      batch.update(doc.ref, { presente: false });
+      count++;
+      total++;
+
+      if (count === 500) {
+        await batch.commit();
+        batch = db.batch();
+        count = 0;
+      }
+    }
+
+    if (count > 0) await batch.commit();
+
+    mensaje.textContent = `Se desmarcaron ${total} usuarios (presente = false).`;
+
+    if (municipioSelect.value) municipioSelect.dispatchEvent(new Event('change'));
+  });
+
+  // Eventos de botones
+  document.getElementById('marcarSeleccionados').addEventListener('click', () => actualizarSeleccionados(true));
+  document.getElementById('desmarcarSeleccionados').addEventListener('click', () => actualizarSeleccionados(false));
+  document.getElementById('marcarTodos').addEventListener('click', () => actualizarTodos(true));
+  document.getElementById('desmarcarTodos').addEventListener('click', () => actualizarTodos(false));
+
+  cargarMunicipios();
+</script>
+</body>
+</html>
